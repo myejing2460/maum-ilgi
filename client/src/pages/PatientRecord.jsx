@@ -2,6 +2,13 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api.js';
 import RecordButton from '../components/RecordButton.jsx';
+import { formatDate, scoreTone } from '../format.js';
+
+// iPhone Safari는 webm 녹음을 지원하지 않아서, 브라우저가 지원하는 형식을 고른다
+function pickAudioType() {
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/aac'];
+  return types.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
+}
 
 export default function PatientRecord() {
   const navigate = useNavigate();
@@ -10,6 +17,7 @@ export default function PatientRecord() {
   const [recordingTime, setRecordingTime] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [history, setHistory] = useState([]);
 
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
@@ -22,7 +30,20 @@ export default function PatientRecord() {
 
   // 인증 확인
   useEffect(() => {
-    if (!token) navigate('/login', { replace: true });
+    if (!token) {
+      navigate('/login', { replace: true });
+      return;
+    }
+    api.get('/api/patient/records', { headers: { Authorization: `Bearer ${token}` } })
+      .then(({ data }) => setHistory(data.records.slice(0, 5)))
+      .catch(() => {}); // 서버 모드에는 아직 없는 기능 — 조용히 생략
+    return () => {
+      // 화면을 떠나면 녹음·마이크를 확실히 끈다
+      clearInterval(timerRef.current);
+      const rec = mediaRecorderRef.current;
+      if (rec && rec.state !== 'inactive') rec.stop();
+      rec?.stream?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
 
   // Web Speech API 초기화
@@ -64,20 +85,25 @@ export default function PatientRecord() {
 
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+        const mimeType = pickAudioType();
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
 
         recorder.ondataavailable = (e) => {
           if (e.data.size > 0) audioChunksRef.current.push(e.data);
         };
         recorder.onstop = () => {
-          audioBlobRef.current = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+          audioBlobRef.current = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
           stream.getTracks().forEach((t) => t.stop());
         };
 
         recorder.start(1000);
         mediaRecorderRef.current = recorder;
 
-        recognitionRef.current?.start();
+        try {
+          recognitionRef.current?.start();
+        } catch {
+          /* 음성 → 글자 변환을 지원하지 않는 브라우저: 녹음만 진행 */
+        }
 
         setRecordingTime(0);
         timerRef.current = setInterval(() => setRecordingTime((t) => t + 1), 1000);
@@ -138,8 +164,11 @@ export default function PatientRecord() {
         <div className="text-right">
           <p className="text-sm font-medium text-gray-700">{patientName}</p>
           <button
-            onClick={() => { sessionStorage.clear(); navigate('/login'); }}
-            className="text-xs text-gray-400 hover:text-gray-600"
+            onClick={() => {
+              ['token', 'patientId', 'patientName'].forEach((k) => sessionStorage.removeItem(k));
+              navigate('/login');
+            }}
+            className="text-xs text-gray-500 hover:text-gray-700 min-h-[32px]"
           >
             로그아웃
           </button>
@@ -203,6 +232,25 @@ export default function PatientRecord() {
             {submitting ? '분석 중...' : '일기 제출하기'}
           </button>
         </form>
+
+        {history.length > 0 && (
+          <div className="card !p-4">
+            <p className="text-sm font-medium text-gray-600 mb-2">지난 기록</p>
+            <ul className="divide-y divide-gray-100">
+              {history.map((h) => {
+                const tone = scoreTone(h.moodScore);
+                return (
+                  <li key={h.fileId} className="py-2 flex items-center justify-between text-sm">
+                    <span className="text-gray-600">{formatDate(h.createdTime)}</span>
+                    <span className={`text-xs font-medium rounded-full px-2.5 py-0.5 ${tone.bg} ${tone.text}`}>
+                      {tone.label} · {h.moodScore}점
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   );

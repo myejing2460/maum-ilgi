@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import api from '../api.js';
+import { Link, useNavigate } from 'react-router-dom';
+import api, { IS_DEMO } from '../api.js';
+import { PATIENTS } from '../demo/seed.js';
 
 export default function PatientLogin() {
   const [code, setCode] = useState('');
@@ -71,14 +72,28 @@ export default function PatientLogin() {
           <button type="submit" disabled={loading} className="btn-primary w-full text-lg">
             {loading ? '확인 중...' : '시작하기'}
           </button>
+
+          {IS_DEMO && (
+            <div className="text-xs text-gray-500 bg-gray-50 rounded-lg px-3 py-2.5">
+              <p className="mb-1.5">데모 코드 (가상 환자)</p>
+              <div className="flex gap-2 flex-wrap">
+                {PATIENTS.map((p) => (
+                  <button key={p.patientId} type="button" onClick={() => setCode(p.patientId)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 hover:border-primary-300 min-h-[32px]">
+                    {p.patientId} {p.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </form>
 
         {/* 의료진 링크 */}
-        <p className="text-center mt-6 text-sm text-gray-400">
+        <p className="text-center mt-6 text-sm text-gray-500">
           의료진이신가요?{' '}
-          <a href="/doctor/login" className="text-calm-600 hover:underline font-medium">
+          <Link to="/doctor/login" className="text-calm-700 hover:underline font-medium">
             의료진 로그인
-          </a>
+          </Link>
         </p>
       </div>
     </div>
